@@ -88,13 +88,13 @@
 :ArosNeedsNoKickStart
 :AmigaForever
 @REM @copy .\winuae\configurations\sharedconfig.txt+.\winuae\configurations\%UAEConfig%.uae .\winuae\configurations\_Temp.UAE >NUL
-@REM @start .\winuae\winuae.exe -config=_Temp.UAE %UAEOtherParms%  -s config_description="%UAEConfigDescription%" -s config_window_title="%UAEConfigWindowTitle%" -s kickstart_rom_file_id="" %KickstartOverride%
-@start .\winuae\winuae.exe -config=%UAEConfig%.uae %UAEOtherParms%  -s config_description="%UAEConfigDescription%" -s config_window_title="%UAEConfigWindowTitle%" -s kickstart_rom_file_id="" %KickstartOverride%
+@REM @start .\winuae\winuae64.exe -config=_Temp.UAE %UAEOtherParms%  -s config_description="%UAEConfigDescription%" -s config_window_title="%UAEConfigWindowTitle%" -s kickstart_rom_file_id="" %KickstartOverride%
+@start .\winuae\winuae64.exe -config=%UAEConfig%.uae %UAEOtherParms%  -s config_description="%UAEConfigDescription%" -s config_window_title="%UAEConfigWindowTitle%" -s kickstart_rom_file_id="" %KickstartOverride%
 
-@cd /d %oldpath_startwinuae%
+@cd /d "%oldpath_startwinuae%"
 @goto Success
 :Failed
-@cd /d %oldpath_startwinuae%
+@cd /d "%oldpath_startwinuae%"
 @exit /b 1
 :Success
 @exit /b 0

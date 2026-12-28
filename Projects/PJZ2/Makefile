@@ -1,4 +1,4 @@
-# Things that can be overridden on command line, eg "make demo DEBUG=1"
+# Example: MakeBuild.cmd gendemo DEBUG=1
 DEBUG	= 0
 RUNDEMO	= 1
 VERBOSE	= 1
@@ -9,7 +9,6 @@ EXEUNPACKED=$(NAME)Unpacked
 #TARGET	= runa500
 TARGET	= runaros
 
-CONFIG	= +kick13
 OBJDIR	= Build
 RELDIR	= Release
 OUTDIR	= dh0
@@ -17,43 +16,33 @@ ASSETSIN= Assets
 ASSETSOUT= AssetsConverted
 SPLMOD	= SplitMod
 
-# Setup target specific values
-ifeq ($(MAKECMDGOALS),)
-$(error Please specify target of 'gendemo','genvector', 'genstretchvert', 'run','clean','cleandata','cleanobj'.)
-endif
-
-# Prepare paths on windows, note space after \ as \\ is no good
-ifeq ($(OS),Windows_NT)
-	CONFIG:=${CONFIG}_win
-	RM:=del /F /Q
-	PATHSEP2:=\ 
-	PATHSEP:=$(strip $(PATHSEP2))
-else
-	RM:=rm -f 
-	PATHSEP:=/
-endif
-
+.DEFAULT_GOAL := gendemo
+RM := del /F /Q
 ifeq ($(RUNDEMO),1)
-	_RUNDEMOCMD=$(TARGET) "$(abspath $(OUTDIR)\$(EXE))"
-	RUNDEMOCMD:=$(subst /,$(PATHSEP),$(_RUNDEMOCMD))
-else
-	RUNDEMOCMD:=
+RUNDEMOCMD = $(TARGET) "$(subst /,\,$(CURDIR)/$(OUTDIR)/$(EXE))"
 endif
-
 
 CC	= vc
 COPTS	= -O1
 AS	= vasmm68k_mot
 ASOBJ	= -Fvobj
 ASBIN	= -Fbin
-ASOPT	= -m68000 -opt-speed -opt-lsl -opt-pea -opt-mul -opt-div -opt-movem -Fhunk -kick1hunks -x -nowarn=62 -nomsg=2054 -nomsg=2050
-#ASOPT	= -m68000 -devpac -opt-speed -opt-lsl -opt-pea -opt-mul -opt-div -opt-movem -Fhunk -kick1hunks -nowarn=62 -nomsg=2054 -nomsg=2050 -x
+# Keep -opt-movem disabled. Splitting MOVEM.W into MOVE.W loads loses sign
+# extension and can corrupt blitter addresses during the credits.
+ASOPT	= -m68000 -opt-speed -opt-lsl -opt-pea -opt-mul -opt-div -Fhunk -kick1hunks -x -nowarn=62 -nomsg=2054 -nomsg=2050
+#ASOPT	= -m68000 -devpac -opt-speed -opt-lsl -opt-pea -opt-mul -opt-div -Fhunk -kick1hunks -nowarn=62 -nomsg=2054 -nomsg=2050 -x
 ASINC	= -I Include
 ASDEP	= -depend=make
 LD	= vlink
 LDOPT	= -bamigahunk -Bstatic -k
 
-ifneq (,$(findstring gendemo,$(MAKECMDGOALS)))
+PARTS := genvector gentemplate genstretchvert genbackdrop1 genparalines gengreetz genibobs gencredits
+ifneq (,$(filter $(PARTS),$(MAKECMDGOALS)))
+ifneq (1,$(words $(filter $(PARTS) gendemo genadf genzip genrel,$(MAKECMDGOALS))))
+$(error Choose one part or a full demo per build. They share the same output path)
+endif
+endif
+ifeq (,$(filter $(PARTS),$(MAKECMDGOALS)))
 	ASOPT += -D_INTROWRAPPER=1
 #	PACKCMD:=COPY /Y "$(OUTDIR)\$(EXEUNPACKED)" "$(OUTDIR)\$(EXE)"
 #	PACKCMD:=cranker -f "$(OUTDIR)\$(EXEUNPACKED)" -o "$(OUTDIR)\$(EXE)" -d progress -tf "ADF\IntroDepackText.txt"
@@ -99,7 +88,7 @@ GFX = 	$(ASSETSOUT)\Logo1_320x153x5_inter.BPL \
 	$(ASSETSOUT)\Greetz_Font_8x16x2.BPL \
 	$(ASSETSOUT)\CircleFill_64x63x1.BPL \
 	$(ASSETSOUT)\SquareFill_64x63x1.BPL \
-	$(ASSETSOUT)\StarFill_64x63x1.BPL \
+	$(ASSETSOUT)\StarFill_64x63x1.BPL
 
 FWOBJ = $(OBJDIR)\IntroSharedData.o $(OBJDIR)\IntroFramework.o $(OBJDIR)\IntroLibrary.o \
 	$(OBJDIR)\IntroPreCalc.o $(OBJDIR)\IntroPrototype.o
@@ -128,6 +117,8 @@ DEMOOBJ	= $(STRETCHVERTOBJ) $(VECOBJ) $(BACKDROP1OBJ) $(GREETZOBJ) $(IBOBSOBJ) $
 # $^ are all prereqs
 # Always list the main .asm file first so we can use $< 
 
+# Debug and standalone modes share objects. Reassemble to pick up flags and nested includes.
+.PHONY: force gendemo gendata genadf genrel genzip run clean $(PARTS)
 gendirectories: $(ASSETSOUT) $(OBJDIR) $(RELDIR)
 
 gendata: gendirectories $(MODS) $(GFX)
@@ -164,62 +155,65 @@ genibobs: gendata $(FWSTANDALONEOBJ) $(IBOBSOBJ)
 	$(LD) $(LDOPT) $(FWSTANDALONEOBJ) $(IBOBSOBJ) -o $(OUTDIR)\$(EXEUNPACKED)
 	$(PACKCMD)
 
-genending: gendata $(FWSTANDALONEOBJ) $(ENDINGOBJ)
-	$(LD) $(LDOPT) $(FWSTANDALONEOBJ) $(ENDINGOBJ) -o $(OUTDIR)\$(EXEUNPACKED)
-	$(PACKCMD)
-
 gencredits: gendata $(FWSTANDALONEOBJ) $(CREDITSOBJ)
 	$(LD) $(LDOPT) $(FWSTANDALONEOBJ) $(CREDITSOBJ) -o $(OUTDIR)\$(EXEUNPACKED)
 	$(PACKCMD)
 
 genrel: genadf genzip
 
-genadf:
+# These ADF tools can return 1 on success. Verify their messages and disk listing.
+genadf: gendemo
 	copy "ADF\Demo.readme" "$(OBJDIR)\$(NAME).readme" /Y
 	copy "ADF\Demo.readme.info" "$(OBJDIR)\$(NAME).readme.info" /Y
 	copy "ADF\Demo.info" "$(OBJDIR)\$(NAME).info" /Y
-	-mkdir "$(RELDIR)\ADF"
-	-adfcreate -f 0 -l $(NAME) "$(OBJDIR)\$(NAME).adf"
-	-adfinst "$(OBJDIR)\$(NAME).adf" -i
-	-adfcopy "$(OBJDIR)\$(NAME).adf" "$(OUTDIR)\$(EXE)" /
-	-adfmakedir "$(OBJDIR)\$(NAME).adf" s
-	-adfcopy "$(OBJDIR)\$(NAME).adf" "ADF\s\Startup-Sequence" s
-	-adfcopy "$(OBJDIR)\$(NAME).adf" "$(OBJDIR)\$(NAME).readme" /
-	-adfcopy "$(OBJDIR)\$(NAME).adf" "ADF\file_id.diz" /
+	@if not exist "$(RELDIR)\ADF" mkdir "$(RELDIR)\ADF"
+	@if exist "$(OBJDIR)\$(NAME).adf" del "$(OBJDIR)\$(NAME).adf"
+	adfcreate -f 0 -l $(NAME) "$(OBJDIR)\$(NAME).adf" 2>&1 | findstr /C:"Created"
+	adfinst "$(OBJDIR)\$(NAME).adf" -i 2>&1 | findstr /C:"Installing"
+	adfcopy "$(OBJDIR)\$(NAME).adf" "$(OUTDIR)\$(EXE)" / 2>&1 | findstr /C:" -> "
+	adfmakedir "$(OBJDIR)\$(NAME).adf" s 2>&1 | findstr /C:"Created"
+	adfcopy "$(OBJDIR)\$(NAME).adf" "ADF\s\Startup-Sequence" s 2>&1 | findstr /C:" -> "
+	adfcopy "$(OBJDIR)\$(NAME).adf" "$(OBJDIR)\$(NAME).readme" / 2>&1 | findstr /C:" -> "
+	adfcopy "$(OBJDIR)\$(NAME).adf" "ADF\file_id.diz" / 2>&1 | findstr /C:" -> "
+	adflist "$(OBJDIR)\$(NAME).adf" 2>&1 | findstr /C:" $(EXE) "
+	adflist "$(OBJDIR)\$(NAME).adf" 2>&1 | findstr /C:" s/Startup-Sequence "
 	copy "$(OBJDIR)\$(NAME).adf" "$(RELDIR)\ADF" /Y
 	copy "$(OBJDIR)\$(NAME).readme" "$(RELDIR)\ADF" /Y
 	copy "ADF\file_id.diz" "$(RELDIR)\ADF" /Y
 	7z.exe a -tzip -mx=9 "$(RELDIR)\$(NAME)-ADF.zip" ".\$(RELDIR)\ADF\*"
 
-genzip:
+genzip: gendemo
 	copy "ADF\Demo.readme" "$(OBJDIR)\$(NAME).readme" /Y
 	copy "ADF\Demo.readme.info" "$(OBJDIR)\$(NAME).readme.info" /Y
 	copy "ADF\Demo.info" "$(OBJDIR)\$(NAME).info" /Y
-	-mkdir "$(RELDIR)\LHA"
+	@if not exist "$(RELDIR)\LHA" mkdir "$(RELDIR)\LHA"
 	copy "$(OUTDIR)\$(EXE)" "$(RELDIR)\LHA" /Y
 	copy "$(OBJDIR)\$(EXE).readme" "$(RELDIR)\LHA" /Y
 	copy "ADF\file_id.diz" "$(RELDIR)\LHA" /Y
 	cd /d "$(RELDIR)\LHA" && lha.exe a -o5 "..\$(NAME)-FILES.lha" *
 
 
-run:
+run: $(filter gendemo $(PARTS) genadf genzip genrel,$(MAKECMDGOALS))
+ifeq ($(RUNDEMO),1)
+	@if not exist "$(OUTDIR)\$(EXE)" (echo Build first with MakeBuild.cmd gendemo run & exit /b 1)
 	$(RUNDEMOCMD)
+endif
 
 clean: cleandata cleanobj cleanrel
 
 cleanobj:
-	-rmdir /s /q $(OBJDIR)
+	@if exist "$(OBJDIR)" rmdir /s /q "$(OBJDIR)"
 #	-$(RM) $(OBJDIR)\*.o
-	-$(RM) $(OUTDIR)\$(EXE)
-	-$(RM) $(OUTDIR)\$(EXEUNPACKED)
+	@if exist "$(OUTDIR)\$(EXE)" $(RM) "$(OUTDIR)\$(EXE)"
+	@if exist "$(OUTDIR)\$(EXEUNPACKED)" $(RM) "$(OUTDIR)\$(EXEUNPACKED)"
 	
 cleandata:
-	-$(RM) $(ASSETSOUT)\*.*
+	@if exist "$(ASSETSOUT)\*.*" $(RM) "$(ASSETSOUT)\*.*"
 #	-$(RM) $(subst /,$(PATHSEP),$(EXE))
 #	-$(RM) $(subst /,$(PATHSEP),$(EXEUNPACKED))
 
 cleanrel:
-	-rmdir /s /q $(RELDIR)
+	@if exist "$(RELDIR)" rmdir /s /q "$(RELDIR)"
 
 
 #########################
@@ -237,6 +231,7 @@ $(RELDIR):
 $(ASSETSOUT):
 	-mkdir $(ASSETSOUT)
 
+.SECONDARY:
 $(ASSETSOUT)\\%.mod: $(ASSETSIN)\%.mod
 	copy /Y $< $(ASSETSOUT)\*.*
 
@@ -310,64 +305,69 @@ $(ASSETSOUT)\StarFill_64x63x1.BPL: $(ASSETSIN)\StarFill_64x63x1.png
 $(OBJDIR):
 	-mkdir $(OBJDIR)
 
-$(OBJDIR)\IntroWrapper.o: IntroWrapper.asm IntroConfig.i
+$(OBJDIR)\IntroWrapper.o: IntroWrapper.asm force IntroConfig.i
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\IntroPreCalc.o: PreCalcMinimal\IntroPreCalc.asm IntroConfig.i $(MODS) $(GFX)
+$(OBJDIR)\IntroPreCalc.o: PreCalcMinimal\IntroPreCalc.asm force IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\IntroSharedData.o: IntroSharedData.asm IntroConfig.i $(MODS) $(GFX)
+$(OBJDIR)\IntroSharedData.o: IntroSharedData.asm force IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\IntroLibrary.o: Framework\IntroLibrary.asm IntroConfig.i
+$(OBJDIR)\IntroLibrary.o: Framework\IntroLibrary.asm force IntroConfig.i
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\IntroStandalone.o: Framework\IntroStandalone.asm IntroConfig.i
+$(OBJDIR)\IntroStandalone.o: Framework\IntroStandalone.asm force IntroConfig.i
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\IntroFramework.o: Framework\IntroFramework.asm IntroConfig.i
+$(OBJDIR)\IntroFramework.o: Framework\IntroFramework.asm force IntroConfig.i
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\IntroPrototype.o: Framework\IntroPrototype.asm IntroConfig.i
+$(OBJDIR)\IntroPrototype.o: Framework\IntroPrototype.asm force IntroConfig.i
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\Vector.o: Vector\Vector.asm Vector\Script.asm \
+$(OBJDIR)\Vector.o: Vector\Vector.asm force Vector\Script.asm \
 	Vector\SectionData_PublicData.asm Vector\SectionData_ChipData.asm \
 	Vector\Obj_Icosahedron20.i \
 	IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\Template.o: Template\Template.asm Template\Script.asm \
+# The optional test template uses artwork outside the released demo.
+$(ASSETSOUT)\ball4_16x16x3_inter.BPL: $(wildcard $(ASSETSIN)/ball4_16x16x3.png) | $(ASSETSOUT)
+	@if not exist "$(ASSETSIN)\ball4_16x16x3.png" (echo gentemplate requires Assets\ball4_16x16x3.png. Use gendemo for Planet Disco Balls. & exit /b 1)
+	kingcon "$(ASSETSIN)\ball4_16x16x3.png" $(basename $@) -format=3 -w=16 -h=16 -interleaved -mask -rawpalette -ftpalette=dc.w
+
+$(OBJDIR)\Template.o: Template\Template.asm force $(ASSETSOUT)\ball4_16x16x3_inter.BPL Template\Script.asm \
 	Template\SectionData_PublicData.asm Template\SectionData_ChipData.asm \
 	IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\StretchVert.o: StretchVert\StretchVert.asm StretchVert\Script.asm \
+$(OBJDIR)\StretchVert.o: StretchVert\StretchVert.asm force StretchVert\Script.asm \
 	StretchVert\SectionData_PublicData.asm StretchVert\SectionData_ChipData.asm \
 	IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(OBJDIR)\Backdrop1.o: Backdrop1\Backdrop1.asm Backdrop1\Script.asm \
+$(OBJDIR)\Backdrop1.o: Backdrop1\Backdrop1.asm force Backdrop1\Script.asm \
 	Backdrop1\SectionData_PublicData.asm Backdrop1\SectionData_ChipData.asm \
 	IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(PARALINESOBJ): ParaLines\ParaLines.asm ParaLines\Script.asm \
+$(PARALINESOBJ): ParaLines\ParaLines.asm force ParaLines\Script.asm \
 	ParaLines\SectionData_PublicData.asm ParaLines\SectionData_ChipData.asm \
 	IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(GREETZOBJ): Greetz\Greetz.asm Greetz\Script.asm \
+$(GREETZOBJ): Greetz\Greetz.asm force Greetz\Script.asm \
 	Greetz\SectionData_PublicData.asm Greetz\SectionData_ChipData.asm \
 	IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(IBOBSOBJ): InterferenceBobs\InterferenceBobs.asm InterferenceBobs\Script.asm \
+$(IBOBSOBJ): InterferenceBobs\InterferenceBobs.asm force InterferenceBobs\Script.asm \
 	InterferenceBobs\SectionData_PublicData.asm InterferenceBobs\SectionData_ChipData.asm \
 	IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
 
-$(CREDITSOBJ): Credits\Credits.asm Credits\Script.asm \
+$(CREDITSOBJ): Credits\Credits.asm force Credits\Script.asm \
 	Credits\SectionData_PublicData.asm Credits\SectionData_ChipData.asm \
 	IntroConfig.i $(MODS) $(GFX)
 	$(AS) $(ASOBJ) $(ASOPT) $(ASINC) -o $@ $<
